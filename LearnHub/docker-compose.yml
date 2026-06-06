@@ -1,0 +1,121 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: learnhub-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-learnhub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-learnhub123}
+      POSTGRES_MULTIPLE_DATABASES: auth_db,courses_db,payments_db,ai_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh
+    networks:
+      - learnhub-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: learnhub-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - learnhub-network
+
+  gateway:
+    image: nginx:alpine
+    container_name: learnhub-gateway
+    ports:
+      - "80:80"
+    volumes:
+      - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - auth-service
+      - courses-service
+      - payments-service
+      - ai-service
+    networks:
+      - learnhub-network
+
+  auth-service:
+    build:
+      context: ./services/auth-service
+      dockerfile: Dockerfile
+    container_name: learnhub-auth
+    environment:
+      - DATABASE_URL=postgresql://learnhub:learnhub123@postgres:5432/auth_db
+      - REDIS_URL=redis://redis:6379
+      - JWT_SECRET=${JWT_SECRET:-supersecretkey123}
+      - JWT_ALGORITHM=HS256
+      - ACCESS_TOKEN_EXPIRE_MINUTES=30
+      - REFRESH_TOKEN_EXPIRE_DAYS=7
+    ports:
+      - "8001:8001"
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - learnhub-network
+
+  courses-service:
+    build:
+      context: ./services/courses-service
+      dockerfile: Dockerfile
+    container_name: learnhub-courses
+    environment:
+      - DATABASE_URL=postgresql://learnhub:learnhub123@postgres:5432/courses_db
+      - REDIS_URL=redis://redis:6379
+    ports:
+      - "8002:8002"
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - learnhub-network
+
+  payments-service:
+    build:
+      context: ./services/payments-service
+      dockerfile: Dockerfile
+    container_name: learnhub-payments
+    environment:
+      - DATABASE_URL=postgresql://learnhub:learnhub123@postgres:5432/payments_db
+      - REDIS_URL=redis://redis:6379
+      - STRIPE_SECRET_KEY=${STRIPE_SECRET_KEY}
+      - STRIPE_WEBHOOK_SECRET=${STRIPE_WEBHOOK_SECRET}
+    ports:
+      - "8003:8003"
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - learnhub-network
+
+  ai-service:
+    build:
+      context: ./services/ai-service
+      dockerfile: Dockerfile
+    container_name: learnhub-ai
+    environment:
+      - DATABASE_URL=postgresql://learnhub:learnhub123@postgres:5432/ai_db
+      - REDIS_URL=redis://redis:6379
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+    ports:
+      - "8004:8004"
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - learnhub-network
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  learnhub-network:
+    driver: bridge
