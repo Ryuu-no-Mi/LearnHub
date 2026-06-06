@@ -1,0 +1,2 @@
+class RefreshTokenUseCase:
+    pass
